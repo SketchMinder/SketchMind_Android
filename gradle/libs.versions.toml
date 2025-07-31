@@ -32,6 +32,7 @@ activityVersion = "1.10.1"
 constraintlayout = "2.2.1"
 truth = "1.4.4"
 uiTestManifest = "1.8.3"
+firebaseCrashlyticsBuildtools = "3.0.4"
 
 
 [libraries]
@@ -89,6 +90,7 @@ androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activityVersion" }
 androidx-constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayout", version.ref = "constraintlayout" }
+firebase-crashlytics-buildtools = { group = "com.google.firebase", name = "firebase-crashlytics-buildtools", version.ref = "firebaseCrashlyticsBuildtools" }
 
 [bundles]
 hilt = ["google-dagger-hilt", "hilt-navigation-compose"]

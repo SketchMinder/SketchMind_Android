@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 로컬 네트워크 접근을 위한 설정 -->
+
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">192.168.219.106</domain>
+        <domain includeSubdomains="true">43.201.107.11</domain>
+    </domain-config>
+</network-security-config>

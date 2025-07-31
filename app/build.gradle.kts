@@ -1,4 +1,5 @@
 import com.android.build.gradle.internal.cxx.configure.gradleLocalProperties
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -10,14 +11,14 @@ plugins {
 }
 
 android {
-    namespace = "com.todaylab.cleanarchtemplate"
+    namespace = "com.todaylab.sketchmind"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.todaylab.cleanarchtemplate"
+        applicationId = "com.todaylab.sketchmind"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -26,6 +27,12 @@ android {
             "String",
             "WEATHER_API_KEY",
             getApiKey("WEATHER_API_KEY")
+        )
+
+        buildConfigField(
+            "String",
+            "BASIC_AUTH_KEY",
+            getAuthKey("BASIC_AUTH_KEY")
         )
     }
 
@@ -55,6 +62,24 @@ fun getApiKey(propertyKey: String): String {
     return gradleLocalProperties(rootDir, providers).getProperty(propertyKey)
 }
 
+fun getAuthKey(propertyName: String): String {
+    val properties = Properties()
+    val localPropertiesFile = rootProject.file("local.properties")
+
+    if (localPropertiesFile.exists()) {
+        properties.load(localPropertiesFile.inputStream())
+        val key = properties.getProperty(propertyName)
+        if (key.isNullOrEmpty()) {
+            throw GradleException("❌ $propertyName 값이 local.properties에 없습니다!")
+        }
+        return "\"$key\"" // 큰따옴표 추가해서 BuildConfig에 넣기
+    } else {
+        throw GradleException("❌ local.properties 파일을 찾을 수 없습니다!")
+    }
+}
+
+
+
 dependencies {
 
     implementation(libs.androidx.core.ktx)
@@ -68,6 +93,7 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.google.play.services.location)
+    implementation(libs.firebase.crashlytics.buildtools)
     testImplementation(libs.junit)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
