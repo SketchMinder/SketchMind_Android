@@ -58,12 +58,11 @@ fun HomeRoute(
     navToGameRoom: (String, Int) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
-    val homeModel by viewModel.screenModel.collectAsState()
-    val homeState = remember(homeModel) { homeModel.toUi() }
-    val roomList by viewModel.roomList.collectAsState()
-    val roomStateList = remember(roomList) { roomList.map { it.toUi() } }
-    val roomId by viewModel.roomId.collectAsState()
-    val successCreateRoom by viewModel.successCreateRoom.collectAsState()
+    val uiState by viewModel.uiState.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.getRoomList()
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -73,33 +72,20 @@ fun HomeRoute(
         }
     }
 
-    LaunchedEffect(Unit) {
-        Timber.d("HomeRoute LaunchedEffect")
-        viewModel.getRoomList()
-    }
-
-    LaunchedEffect(roomList) {
-        Timber.d("HomeRoute 방 리스트: ${roomList}")
-    }
-
-    LaunchedEffect(successCreateRoom) {
-        Timber.d("successCreateRoom: $successCreateRoom")
-        if (successCreateRoom) {
-            navToGameRoom(viewModel.title, roomId ?: -1)
+    LaunchedEffect(uiState.successCreateRoom) {
+        if (uiState.successCreateRoom) {
+            navToGameRoom(viewModel.title, uiState.roomId ?: -1)
         }
     }
 
     HomeScreen(
-        roomList = roomStateList,
+        uiState = uiState,
         navToGameRoom = { title, roomId ->
             navToGameRoom(title, roomId)
         },
         onRoomCreate = { title ->
             viewModel.viewModelScope.launch {
                 viewModel.createRoom(title)
-            }
-            if (successCreateRoom) {
-                navToGameRoom(title, roomId ?: -1)
             }
         },
         onRefresh = {
@@ -114,7 +100,7 @@ fun HomeRoute(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    roomList: List<RoomState>,
+    uiState: HomeViewModel.HomeUiState = HomeViewModel.HomeUiState(),
     navToGameRoom: (String, Int) -> Unit = { _, _ -> },
     onRoomCreate: (String) -> Unit = {},
     onRefresh: () -> Unit = {},
@@ -172,12 +158,12 @@ fun HomeScreen(
                     .fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 16.dp)
             ) {
-                items(roomList) { room ->
+                items(uiState.roomList) { room ->
                     val title = room.title
                     RoomListItem(
                         title = title,
-                        currentCount = room.currentCount,
-                        maxCount = room.totalCount,
+                        currentCount = room.participantsCount,
+                        maxCount = room.maxParticipantsCount,
                         onClick = { navToGameRoom(title, room.id) }
                     )
                 }
@@ -224,7 +210,6 @@ fun HomeScreen(
 private fun PreviewMainScreen() {
     SketchTheme {
         HomeScreen(
-            roomList = emptyList(),
             navToGameRoom = { _, _ -> },
             onRoomCreate = {}
         )
