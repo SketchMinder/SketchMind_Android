@@ -14,9 +14,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,14 +28,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.todaylab.sketchmind.core.NetworkStatus
 import com.todaylab.sketchmind.presentation.game.GameViewModel
-import com.todaylab.sketchmind.presentation.home.HomeViewModel
-import com.todaylab.sketchmind.remote.websocket.WsParticipant
+import com.todaylab.sketchmind.ui.model.GameDialogState
 import com.todaylab.sketchmind.ui.model.GameState
 import com.todaylab.sketchmind.ui.theme.SketchTheme
 import com.todaylab.sketchmind.ui.theme.colors
@@ -49,6 +48,7 @@ import com.todaylab.sketchmind.ui.widget.draw.DrawingCanvas
 import com.todaylab.sketchmind.ui.widget.draw.DrawingToolBar
 import com.todaylab.sketchmind.ui.widget.draw.ExitRoomDialog
 import com.todaylab.sketchmind.ui.widget.draw.KeywordBox
+import com.todaylab.sketchmind.ui.widget.draw.NetworkErrorDialog
 import com.todaylab.sketchmind.ui.widget.draw.NotFoundRoomDialog
 import com.todaylab.sketchmind.ui.widget.draw.ShowResultDialog
 import com.todaylab.sketchmind.ui.widget.draw.StrokeWidthSetting
@@ -72,39 +72,10 @@ fun GameRoomRoute(
     popBackStack: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
-    val participantList by viewModel.participantList.collectAsState()
-    val chatList by viewModel.chatList.collectAsState()
-    val receivedImageBytes by viewModel.receivedImageBytes.collectAsState()
-    val keyword by viewModel.keyword.collectAsState()
-    val hostId by viewModel.hostId.collectAsState()
+    val uiState by viewModel.uiState.collectAsState()
     val myUserId = viewModel.myUserId
-    val questionerId by viewModel.questionerId.collectAsState()
     var role by remember { mutableStateOf(GameRole.HOST) }
-    val currentTurnIndex by viewModel.currentTurnIndex.collectAsState()
-    val isPainter by viewModel.isPainter.collectAsState()
-    val isMyAnswerCorrect by viewModel.isMyAnswerCorrect.collectAsState()
     var hasJoinedRoom by rememberSaveable { mutableStateOf(false) }
-    val isTimeOut by viewModel.isTimeOut.collectAsState()
-    val globalIndex by viewModel.globalIndex.collectAsState()
-    val gameState by viewModel.gameState.collectAsState()
-    val errorReason by viewModel.errorReason.collectAsState()
-    val isPainterChanged by viewModel.isPainterChanged.collectAsState()
-    val gameStartTime by viewModel.gameStartTime.collectAsState()
-
-    LaunchedEffect(gameState) {
-        Timber.d("gameState!!: $gameState")
-    }
-
-//    DisposableEffect(Unit) {
-//        onDispose {
-//            viewModel.closeWebsocket()
-//            viewModel.resetGameState()
-//        }
-//    }
-
-    LaunchedEffect(isPainterChanged) {
-        Timber.d("1isPainterChanged: $isPainterChanged")
-    }
 
     LaunchedEffect(Unit) {
         Timber.d("hasJoinedRoom: $hasJoinedRoom")
@@ -114,38 +85,18 @@ fun GameRoomRoute(
         }
     }
 
-    LaunchedEffect(hostId) {
-        role = if (hostId == myUserId) GameRole.HOST else GameRole.PLAYER
+    LaunchedEffect(uiState.players.hostId) {
+        role = if (uiState.players.hostId == myUserId) GameRole.HOST else GameRole.PLAYER
         Timber.d("GameRole: $role")
     }
 
-    LaunchedEffect(participantList) {
-        Timber.d("스크린 participantList: $participantList")
-    }
-
-    LaunchedEffect(receivedImageBytes) {
-        Timber.d("receivedImageBytes 2: $receivedImageBytes")
-    }
 
     GameRoomScreen(
         modifier = Modifier.fillMaxSize(),
+        uiState = uiState,
         myUserId = myUserId,
         title = title,
         role = role,
-        participantList = participantList,
-        currentTurnIndex = currentTurnIndex,
-        globalIndex = globalIndex,
-        isPainter = isPainter,
-        questionerId = questionerId,
-        keyword = keyword,
-        isTimeOut = isTimeOut,
-        chatList = chatList,
-        receivedImageBytes = receivedImageBytes,
-        isMyAnswerCorrect = isMyAnswerCorrect,
-        gameState = gameState,
-        gameStartTime = gameStartTime,
-        errorReason = errorReason,
-        isPainterChanged = isPainterChanged,
         onSendClick = { chat ->
             coroutineScope.launch {
                 viewModel.sendChat(chat)
@@ -161,6 +112,9 @@ fun GameRoomRoute(
                 viewModel.startGame()
             }
         },
+        onRefreshClick = {
+            viewModel.reconnectWebSocket()
+        },
         popBackStack = {
             popBackStack()
             viewModel.closeWebsocket()
@@ -173,45 +127,29 @@ fun GameRoomRoute(
 @Composable
 fun GameRoomScreen(
     modifier: Modifier = Modifier,
+    uiState: GameViewModel.GameUiState = GameViewModel.GameUiState(),
     myUserId: Long = 0,
     title: String? = null,
     role: GameRole,
-    participantList: List<WsParticipant> = emptyList(),
-    currentTurnIndex: Int = 0,
-    globalIndex: Int = 0,
-    isPainter: Boolean = false,
-    questionerId: Long,
-    keyword: String = "",
-    isTimeOut: Boolean = false,
-    gameState: GameState,
-    chatList: List<Pair<String, String>> = emptyList(),
-    isMyAnswerCorrect: Boolean,
-    receivedImageBytes: ByteArray? = null,
-    errorReason: String? = null,
-    gameStartTime: Long = 0,
-    isPainterChanged: Boolean = false,
     onSendClick: (String) -> Unit,
     onSendImage: (ByteArray) -> Unit,
     onGameStartClick: () -> Unit = {},
+    onRefreshClick: () -> Unit = {},
     popBackStack: () -> Unit = {},
 ) {
 
-    Timber.d("errorReason: $errorReason")
-    var showExitDialog by remember { mutableStateOf(false) }
-    var showColorPaletteSetting by remember { mutableStateOf(false) }
-    var showStrokeWidthSetting by remember { mutableStateOf(false) }
-    var showNotFoundDialog by remember { mutableStateOf(false) }
+    var dialogState by remember { mutableStateOf<GameDialogState>(GameDialogState.None) }
+
     var chat by remember { mutableStateOf("") }
     var isChatExpanded by remember { mutableStateOf(true) }
     var selectedColor by remember { mutableStateOf(Color.Black) }
     var selectedStrokeWidth by remember { mutableStateOf(8f) }
     val eraserColor = MaterialTheme.colors.white
 
-    Timber.d("isPainterChanged: $isPainterChanged")
 
     BackHandler(enabled = true) {
         Timber.d("게임룸스크린백핸들러")
-        showExitDialog = true
+        dialogState = GameDialogState.Exit
     }
 
     LaunchedEffect(selectedColor) {
@@ -224,7 +162,7 @@ fun GameRoomScreen(
             CommonTopAppBar(
                 title = title,
                 style = MaterialTheme.typo.titleSmall,
-                onBackClick = { showExitDialog = true },
+                onBackClick = { dialogState = GameDialogState.Exit },
                 onActionClick = {},
             )
         },
@@ -240,17 +178,17 @@ fun GameRoomScreen(
             // ✅ 상단 프로필 그리드
             AvatarLayoutGrid(
                 myUserId = myUserId,
-                participantList = participantList,
-                gameState = gameState,
-                currentTurnIndex = currentTurnIndex,
-                questionerId = questionerId,
+                participantList = uiState.players.participantList,
+                gameState = uiState.game.state,
+                currentTurnIndex = uiState.game.currentTurnIndex,
+                questionerId = uiState.players.questionerId,
             )
 
             // ✅ 게임 시작 상태에 따라 Canvas 보이기
-            if (gameState == GameState.PLAYING || gameState == GameState.CORRECT_RESULT || gameState == GameState.TIME_OVER) {
-                if (isPainter) {
+            if (uiState.game.state == GameState.PLAYING || uiState.game.state == GameState.CORRECT_RESULT || uiState.game.state == GameState.TIME_OVER) {
+                if (uiState.players.isPainter) {
                     KeywordBox(
-                        keyword = keyword,
+                        keyword = uiState.drawing.keyword,
                         modifier = Modifier
                             .zIndex(2f)
                             .align(Alignment.TopCenter)
@@ -264,26 +202,26 @@ fun GameRoomScreen(
                         .zIndex(2f)
                         .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
                     color = Color(0xFF2D5FFF),
-                    gameStartTime = gameStartTime
+                    gameStartTime = uiState.game.gameStartTime
                 )
                 // ✅ 전체 게임 UI
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                 ) {
-                    LaunchedEffect(receivedImageBytes) {
-                        Timber.d("receivedImageBytes 3: $receivedImageBytes")
+                    LaunchedEffect(uiState.drawing.receivedImageBytes) {
+                        Timber.d("receivedImageBytes 3: ${uiState.drawing.receivedImageBytes}")
                     }
                     DrawingCanvas(
-                        globalIndex = globalIndex,
-                        isPainter = isPainter,
+                        globalIndex = uiState.game.globalIndex,
+                        isPainter = uiState.players.isPainter,
                         color = selectedColor,
                         strokeWidth = selectedStrokeWidth,
-                        keyword = keyword,
-                        chatList = chatList,
-                        gameState = gameState,
-                        receivedImageBytes = receivedImageBytes,
-                        isMyAnswerCorrect = isMyAnswerCorrect,
+                        keyword = uiState.drawing.keyword,
+                        chatList = uiState.drawing.chatList,
+                        gameState = uiState.game.state,
+                        receivedImageBytes = uiState.drawing.receivedImageBytes,
+                        isMyAnswerCorrect = uiState.game.isMyAnswerCorrect,
                         onSendClick = { sendMessage ->
                             onSendClick(sendMessage)
                             chat = ""
@@ -297,81 +235,45 @@ fun GameRoomScreen(
 
                 when {
                     // 내가 정답자인 경우
-                    gameState == GameState.CORRECT_RESULT && isMyAnswerCorrect -> {
+                    uiState.game.state == GameState.CORRECT_RESULT && uiState.game.isMyAnswerCorrect -> {
                         ShowResultDialog(
                             text = "정답을 맞혔습니다!!",
                             color = MaterialTheme.colors.correct,
                             modifier = Modifier.align(Alignment.Center)
                         )
-//                        Text(
-//                            text = "정답을 맞혔습니다!!",
-//                            style = MaterialTheme.typo.titleSmall,
-//                            color = Color.Green,
-//                            modifier = Modifier
-//                                .align(Alignment.Center)
-//                                .padding(16.dp)
-//                                .zIndex(2f)
-//                        )
                     }
 
                     // 다른 사람이 정답을 맞혔을 경우
-                    gameState == GameState.CORRECT_RESULT && !isMyAnswerCorrect -> {
-                        val winnerName = chatList.lastOrNull { it.second.startsWith("WINNER") }?.first
+                    uiState.game.state == GameState.CORRECT_RESULT && !uiState.game.isMyAnswerCorrect -> {
+                        val winnerName =
+                            uiState.drawing.chatList.lastOrNull { it.second.startsWith("WINNER") }?.first
                         ShowResultDialog(
                             text = "${winnerName}님이\n정답을 맞혔습니다!!",
                             color = MaterialTheme.colors.correct,
                             modifier = Modifier.align(Alignment.Center)
                         )
-//                        Text(
-//                            text = "${winnerName}님이\n정답을 맞혔습니다!!",
-//                            textAlign = TextAlign.Center,
-//                            style = MaterialTheme.typo.titleSmall,
-//                            color = Color.Green,
-//                            modifier = Modifier
-//                                .align(Alignment.Center)
-//                                .padding(16.dp)
-//                                .zIndex(2f)
-//                        )
                     }
 
                     // TIME_OVER이고 내가 painter인데 정답자가 아닌 경우
-                    gameState == GameState.TIME_OVER && isPainter -> {
+                    uiState.game.state == GameState.TIME_OVER && uiState.players.isPainter -> {
                         ShowResultDialog(
                             text = "시간초과입니다.",
                             color = MaterialTheme.colors.error,
                             modifier = Modifier.align(Alignment.Center)
                         )
-//                        Text(
-//                            text = "시간초과입니다.",
-//                            style = MaterialTheme.typo.titleSmall,
-//                            color = Color.Red,
-//                            modifier = Modifier
-//                                .align(Alignment.Center)
-//                                .padding(16.dp)
-//                                .zIndex(2f)
-//                        )
                     }
 
                     // SHOWING_RESULT이고 painter가 아니거나 정답자가 아닌 경우
-                    gameState == GameState.TIME_OVER && !isPainter -> {
+                    uiState.game.state == GameState.TIME_OVER && !uiState.players.isPainter -> {
                         ShowResultDialog(
-                            text = "시간초과됐습니다.\n정답은 ${keyword}입니다.",
+                            text = "시간초과됐습니다.\n정답은 ${uiState.drawing.keyword}입니다.",
                             color = MaterialTheme.colors.error,
                             modifier = Modifier.align(Alignment.Center)
                         )
-//                        Text(
-//                            text = "시간초과됐습니다.\n정답은 ${keyword}입니다.",
-//                            style = MaterialTheme.typo.titleSmall,
-//                            color = Color.Red,
-//                            modifier = Modifier
-//                                .align(Alignment.Center)
-//                                .padding(16.dp)
-//                                .zIndex(2f)
-//                        )
                     }
 
-                    isPainterChanged == true -> {
-                        Timber.d("출제자 변경 다이얼로그: $isPainterChanged")
+                    uiState.players.isPainterChanged == true -> {
+                        Timber.d("출제자 변경 다이얼로그: ${uiState.players.isPainterChanged}")
                         ShowResultDialog(
                             text = "출제자가 변경됐습니다",
                             modifier = Modifier.align(Alignment.Center)
@@ -381,7 +283,7 @@ fun GameRoomScreen(
             }
 
             ChatBox(
-                chatList = chatList,
+                chatList = uiState.drawing.chatList,
                 isExpanded = isChatExpanded,
                 onToggleExpand = { isChatExpanded = !isChatExpanded },
                 modifier = Modifier
@@ -403,8 +305,8 @@ fun GameRoomScreen(
                     .fillMaxWidth()
             )
 
-            if (gameState == GameState.WAITING) {
-                if (participantList.size > 1 && role == GameRole.HOST) {
+            if (uiState.game.state == GameState.WAITING) {
+                if (uiState.players.participantList.size > 1 && role == GameRole.HOST) {
                     MediumTopButton(
                         text = "게임 시작",
                         onClick = onGameStartClick,
@@ -416,7 +318,7 @@ fun GameRoomScreen(
                             contentColor = MaterialTheme.colors.white
                         )
                     )
-                } else if (participantList.size == 1) {
+                } else if (uiState.players.participantList.size == 1) {
                     Text(
                         text = "참가자를 기다리는 중입니다...",
                         style = MaterialTheme.typo.labelMedium,
@@ -429,12 +331,12 @@ fun GameRoomScreen(
             }
 
 
-            if (gameState == GameState.PLAYING && isPainter) {
+            if (uiState.game.state == GameState.PLAYING && uiState.players.isPainter) {
                 DrawingToolBar(
                     selectedColor = selectedColor,
                     selectedStrokeWidth = selectedStrokeWidth,
-                    onColorPaletteClick = { showColorPaletteSetting = true },
-                    onStrokeWidthClick = { showStrokeWidthSetting = true },
+                    onColorPaletteClick = { dialogState = GameDialogState.ColorPalette },
+                    onStrokeWidthClick = { dialogState = GameDialogState.StrokeWidth },
                     onSendClick = { selectedColor = eraserColor },
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -442,51 +344,24 @@ fun GameRoomScreen(
                 )
             }
 
-            if (showColorPaletteSetting) {
-                ColorPaletteSetting(
-                    selectedColor = selectedColor,
-                    onColorSelected = {
-                        selectedColor = it
-                        showColorPaletteSetting = false
-                    },
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
+            GameDialogs(
+                dialogState = dialogState,
+                onDismiss = { dialogState = GameDialogState.None },
+                onExit = { dialogState = GameDialogState.None },
+                onRefresh = onRefreshClick,
+                selectedColor = selectedColor,
+                onColorSelected = { selectedColor = it },
+                selectedStrokeWidth = selectedStrokeWidth,
+                onStrokeWidthSelected = { selectedStrokeWidth = it },
+                keyword = uiState.drawing.keyword,
+                popBackStack = popBackStack
+            )
 
-            if (showStrokeWidthSetting) {
-                StrokeWidthSetting(
-                    selectedStrokeWidth = selectedStrokeWidth,
-                    onWidthSelected = {
-                        selectedStrokeWidth = it
-                        showStrokeWidthSetting = false
-                    },
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
-
-            if (showExitDialog) {
-                ExitRoomDialog(
-                    onRoomExit = {
-                        showExitDialog = false
-                        popBackStack()
-                    },
-                    onDismiss = {
-                        showExitDialog = false
-                    },
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
-
-            when(errorReason) {
-               "NOT_FOUND_ROOM" -> {
-                   NotFoundRoomDialog(
-                       onRoomExit = {
-                           showNotFoundDialog = false
-                           popBackStack()
-                       },
-                       modifier = Modifier.align(Alignment.Center)
-                   )
-               }
+            when (uiState.network.status) {
+                NetworkStatus.Lost -> dialogState = GameDialogState.NetworkError
+                NetworkStatus.Available -> Unit
+                NetworkStatus.Unavailable -> Unit
+                NetworkStatus.Losing -> Unit
             }
         }
     }
@@ -499,11 +374,8 @@ fun PreviewHostWaiting() {
         GameRoomScreen(
             title = "방 제목",
             role = GameRole.HOST,
-            isMyAnswerCorrect = true,
-            gameState = GameState.WAITING,
             onSendImage = {},
             onSendClick = {},
-            questionerId = 0,
         )
     }
 }
@@ -515,14 +387,67 @@ fun PreviewHostGaming() {
         GameRoomScreen(
             title = "방 제목",
             role = GameRole.HOST,
-            isMyAnswerCorrect = true,
-            gameState = GameState.PLAYING,
             onSendImage = {},
             onSendClick = {},
-            questionerId = 0,
         )
     }
 }
+
+@Composable
+fun GameDialogs(
+    dialogState: GameDialogState,
+    onDismiss: () -> Unit,
+    onExit: () -> Unit,
+    onRefresh: () -> Unit,
+    selectedColor: Color,
+    onColorSelected: (Color) -> Unit,
+    selectedStrokeWidth: Float,
+    onStrokeWidthSelected: (Float) -> Unit,
+    keyword: String,
+    popBackStack: () -> Unit
+) {
+    when (dialogState) {
+        GameDialogState.None -> Unit
+
+        GameDialogState.Exit -> ExitRoomDialog(
+            onRoomExit = {
+                onExit()
+                popBackStack()
+            },
+            onDismiss = onDismiss,
+//            modifier = Modifier
+//                .align(Alignment.TopCenter)
+        )
+
+        GameDialogState.ColorPalette -> ColorPaletteSetting(
+            selectedColor = selectedColor,
+            onColorSelected = {
+                onColorSelected(it)
+                onDismiss()
+            }
+        )
+
+        GameDialogState.StrokeWidth -> StrokeWidthSetting(
+            selectedStrokeWidth = selectedStrokeWidth,
+            onWidthSelected = {
+                onStrokeWidthSelected(it)
+                onDismiss()
+            }
+        )
+
+        GameDialogState.NotFoundRoom -> NotFoundRoomDialog(
+            onRoomExit = {
+                onExit()
+                popBackStack()
+            }
+        )
+
+        GameDialogState.NetworkError -> NetworkErrorDialog(
+            onRefresh = onRefresh
+        )
+    }
+}
+
 
 @Composable
 @Preview(name = "참여자 대기 중")
@@ -531,11 +456,8 @@ fun PreviewGuestWaiting() {
         GameRoomScreen(
             title = "방 제목",
             role = GameRole.HOST,
-            isMyAnswerCorrect = false,
-            gameState = GameState.WAITING,
             onSendImage = {},
             onSendClick = {},
-            questionerId = 0,
         )
     }
 }
@@ -547,11 +469,8 @@ fun PreviewGuestGaming() {
         GameRoomScreen(
             title = "방 제목",
             role = GameRole.HOST,
-            isMyAnswerCorrect = true,
-            gameState = GameState.PLAYING,
             onSendImage = {},
             onSendClick = {},
-            questionerId = 0,
         )
     }
 }
